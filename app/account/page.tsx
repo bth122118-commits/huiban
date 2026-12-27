@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 import { apiFetch } from "@/lib/api";
-import { t, type Lang } from "@/lib/i18n";
+import { t, detectLang, applyDocumentLang, type Lang } from "@/lib/i18n";
 
 type Sub = { plan: string | null; status: string; renews_at: string | null };
 
@@ -15,15 +15,16 @@ export default function AccountPage() {
   const [lang, setLang] = useState<Lang>("zh");
 
   useEffect(() => {
-    const saved = localStorage.getItem("lang");
-    if (saved === "en" || saved === "zh") setLang(saved);
+    const l = detectLang();
+    setLang(l);
+    applyDocumentLang(l);
     supabase.auth.getUser().then(({ data }) => {
       if (!data.user) { router.push("/login"); return; }
       setEmail(data.user.email || "");
       apiFetch("/api/billing").then((r) => r.json()).then((j) => setSub(j.subscription || null)).finally(() => setLoading(false));
     });
   }, [router]);
-  function setLanguage(l: Lang) { setLang(l); localStorage.setItem("lang", l); }
+  function setLanguage(l: Lang) { setLang(l); localStorage.setItem("lang", l); applyDocumentLang(l); }
 
   const planName = sub?.plan === "personal" ? (lang === "zh" ? "个人版" : "Personal")
     : sub?.plan === "team" ? (lang === "zh" ? "团队版" : "Team")
@@ -35,8 +36,8 @@ export default function AccountPage() {
   return (
     <main style={{ maxWidth: 640, margin: "0 auto", padding: "48px 24px" }}>
       <div className="lang-switch">
-        <button className={lang === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中</button>
-        <button className={lang === "en" ? "active" : ""} onClick={() => setLanguage("en")}>EN</button>
+        <button type="button" className={lang === "zh" ? "active" : ""} aria-pressed={lang === "zh"} aria-label="中文" onClick={() => setLanguage("zh")}>中</button>
+        <button type="button" className={lang === "en" ? "active" : ""} aria-pressed={lang === "en"} aria-label="English" onClick={() => setLanguage("en")}>EN</button>
       </div>
       <a href="/" style={{ fontSize: 14, color: "var(--accent)", display: "inline-block", marginBottom: 16 }}>{t(lang, "backHome")}</a>
       <h1 style={{ fontSize: 32, fontWeight: 600, letterSpacing: "-0.01em", margin: "0 0 24px" }}>{t(lang, "account")}</h1>

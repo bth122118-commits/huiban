@@ -43,7 +43,7 @@ body {
 .auth-input::placeholder { color: var(--muted); }
 .auth-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 .auth-error { color: var(--danger); font-size: 13px; margin: 0; }
-.auth-btn { padding: 10px 16px; background: var(--accent); color: var(--accent-on); border: none; border-radius: var(--radius-sm); font-size: 14px; font-weight: 500; cursor: pointer; width: 100%; }
+.auth-btn { min-height: 44px; padding: 10px 16px; background: var(--accent); color: var(--accent-on); border: none; border-radius: var(--radius-sm); font-size: 14px; font-weight: 500; cursor: pointer; width: 100%; }
 .auth-btn:hover { background: var(--accent-hover); }
 .auth-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .auth-btn:disabled { opacity: 0.6; cursor: default; }
@@ -58,7 +58,7 @@ body {
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 20px; }
 .toolbar-title { font-weight: 600; font-size: 15px; padding: 8px 2px; }
 
-.btn { padding: 8px 16px; border-radius: var(--radius-sm); font-size: 14px; cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--fg); font-family: inherit; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border-radius: var(--radius-sm); font-size: 14px; cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--fg); font-family: inherit; }
 .btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .btn-primary { background: var(--accent); color: var(--accent-on); border-color: var(--accent); }
 .btn-primary:hover { background: var(--accent-hover); }
@@ -72,7 +72,7 @@ body {
 .input { width: 100%; box-sizing: border-box; }
 
 .seg { display: inline-flex; gap: 2px; background: var(--border-soft); border-radius: 8px; padding: 2px; }
-.seg-btn { padding: 6px 14px; border-radius: 6px; border: none; background: transparent; color: var(--muted); font-size: 14px; cursor: pointer; font-family: inherit; }
+.seg-btn { min-height: 44px; padding: 6px 14px; border-radius: 6px; border: none; background: transparent; color: var(--muted); font-size: 14px; cursor: pointer; font-family: inherit; }
 .seg-btn:hover { color: var(--fg); }
 .seg-btn[data-on="true"] { background: var(--surface); color: var(--fg); box-shadow: var(--elev-raised); }
 .seg-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
@@ -141,7 +141,7 @@ body {
 .seat-avatar.seat-empty { background: transparent; border: 2px dashed var(--border); color: transparent; }
 
 .lang-switch { position: fixed; top: 16px; right: 16px; z-index: 20; display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 3px; }
-.lang-switch button { border: none; background: transparent; color: var(--muted); font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer; font-family: inherit; }
+.lang-switch button { border: none; background: transparent; color: var(--muted); font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
 .lang-switch button.active { background: var(--fg); color: var(--surface); }
 .lang-switch button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
@@ -191,3 +191,7 @@ body {
 .kw-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .kw-chip { display: inline-flex; align-items: center; gap: 4px; background: color-mix(in oklab, var(--accent), transparent 90%); color: var(--accent); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
 .kw-remove { border: none; background: none; color: inherit; cursor: pointer; padding: 0; font-size: 14px; line-height: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

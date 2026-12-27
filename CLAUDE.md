@@ -95,7 +95,7 @@ docs/ 01~06          PRD / 数据模型 / 摄取 / 后端 / 路线图 / 本地�
 public/
   landing-page.html  落地页（静态、双语、含产品截图轮播）
   privacy-policy / terms-of-service / refund-policy.html
-  favicon.png + 演示1/2/3.png
+  favicon.png + screenshot-1/2/3.png
 task-tracker.html    1894 行高保真可点原型 = UX 规格参考
 ```
 
@@ -139,7 +139,7 @@ API 路由（16 个 `route.ts`）：
 7. **`auth.users` 只读**：代码从不写/删用户账号，账号由 Supabase Auth 托管；`user_id` 是 uuid，不是邮箱前缀/数字。
 8. **座位规则**：座位数 = 协作者数（不含主号）。`SEAT_LIMITS` 在 `lib/supabase.ts`（personal=2 / team=6 / free=0）。
 9. **favicon 来源**：根目录 `buildtrace图标.png` → 复制为 `public/favicon.png`（用英文名避免 URL 问题）。
-10. **轮播图用中文文件名**：`public/演示1.png / 演示2.png / 演示3.png`（Vercel 与浏览器均支持）。
+10. **轮播图用英文文件名**：`public/screenshot-1.png / screenshot-2.png / screenshot-3.png`（避免中文 URL 编码问题）。
 
 ## 8. 环境变量清单
 

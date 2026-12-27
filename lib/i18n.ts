@@ -48,6 +48,7 @@ const D: Record<string, Record<string, string>> = {
     freeStart: "免费开始", subscribe: "订阅",
     paymentsNote: "支付由 Stripe 处理。",
     checkoutFailed: "创建结账会话失败，请稍后再试。",
+    cancelAnytime: "可随时取消",
   },
   en: {
     board: "Board", table: "Table", all: "All", mail: "Email", excel: "Excel", manual: "Manual",
@@ -96,9 +97,39 @@ const D: Record<string, Record<string, string>> = {
     freeStart: "Start free", subscribe: "Subscribe",
     paymentsNote: "Payments processed by Stripe.",
     checkoutFailed: "Failed to create checkout. Try again later.",
+    cancelAnytime: "Cancel anytime",
   },
 };
 
 export function t(lang: Lang, key: string): string {
   return D[lang]?.[key] || D.zh[key] || key;
+}
+
+export function normalizeLang(v: string | null | undefined): Lang | null {
+  const s = String(v || "").toLowerCase();
+  if (s.indexOf("zh") === 0) return "zh";
+  if (s.indexOf("en") === 0) return "en";
+  return null;
+}
+
+export function detectLang(): Lang {
+  if (typeof window === "undefined") return "zh";
+  try {
+    const q = normalizeLang(new URLSearchParams(window.location.search).get("lang"));
+    if (q) return q;
+  } catch {}
+  try {
+    const s = normalizeLang(localStorage.getItem("lang"));
+    if (s) return s;
+  } catch {}
+  const prefs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+  for (const p of prefs) {
+    const h = normalizeLang(p);
+    if (h) return h;
+  }
+  return "en";
+}
+
+export function applyDocumentLang(lang: Lang): void {
+  if (typeof document !== "undefined") document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
 }

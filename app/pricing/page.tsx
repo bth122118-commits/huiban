@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase-browser";
 import { apiFetch } from "@/lib/api";
-import { t, type Lang } from "@/lib/i18n";
+import { t, detectLang, applyDocumentLang, type Lang } from "@/lib/i18n";
 
 type Billing = "monthly" | "yearly";
 
@@ -21,13 +21,13 @@ type Plan = {
 const PLANS: Record<Lang, Plan[]> = {
   zh: [
     { id: "free", name: "免费版", desc: "个人体验，把邮件和 Excel 的杂事收成看板。", monthlyPrice: "$0", yearlyPrice: "$0", features: ["1 个工作台", "连接 1 个邮箱", "邮件 / Excel 建任务"], free: true },
-    { id: "personal", name: "个人版", desc: "一个人，完整功能。", monthlyPrice: "$13", yearlyPrice: "$119", yearlyNote: "≈ $10 / 月", features: ["无限任务", "连接 1 个邮箱", "邮件 / Excel 建任务", "自定义模板"] },
-    { id: "team", name: "团队版", desc: "一个团队，共享一条流水线，谁在办一眼看清。", monthlyPrice: "$39", yearlyPrice: "$349", yearlyNote: "≈ $29 / 月", features: ["多人协作", "类型 × 处理者矩阵", "连接团队邮箱", "无限任务"], primary: true },
+    { id: "personal", name: "个人版", desc: "一个人，完整功能。", monthlyPrice: "$13", yearlyPrice: "$119", yearlyNote: "≈ $10 / 月", features: ["无限任务", "连接 1 个邮箱", "邮件 / Excel 建任务", "自定义模板", "可随时取消"] },
+    { id: "team", name: "团队版", desc: "一个团队，共享一条流水线，谁在办一眼看清。", monthlyPrice: "$39", yearlyPrice: "$349", yearlyNote: "≈ $29 / 月", features: ["多人协作", "类型 × 处理者矩阵", "连接团队邮箱", "无限任务", "可随时取消"], primary: true },
   ],
   en: [
     { id: "free", name: "Free", desc: "For individuals — turn email and Excel items into a board.", monthlyPrice: "$0", yearlyPrice: "$0", features: ["1 workspace", "1 connected email", "Email / Excel tasks"], free: true },
-    { id: "personal", name: "Personal", desc: "One person, full features.", monthlyPrice: "$13", yearlyPrice: "$119", yearlyNote: "≈ $10 /mo", features: ["Unlimited tasks", "1 connected email", "Email / Excel tasks", "Custom templates"] },
-    { id: "team", name: "Team", desc: "One team, one pipeline — see who's doing what at a glance.", monthlyPrice: "$39", yearlyPrice: "$349", yearlyNote: "≈ $29 /mo", features: ["Collaboration", "Type × handler matrix", "Team email", "Unlimited tasks"], primary: true },
+    { id: "personal", name: "Personal", desc: "One person, full features.", monthlyPrice: "$13", yearlyPrice: "$119", yearlyNote: "≈ $10 /mo", features: ["Unlimited tasks", "1 connected email", "Email / Excel tasks", "Custom templates", "Cancel anytime"] },
+    { id: "team", name: "Team", desc: "One team, one pipeline — see who's doing what at a glance.", monthlyPrice: "$39", yearlyPrice: "$349", yearlyNote: "≈ $29 /mo", features: ["Collaboration", "Type × handler matrix", "Team email", "Unlimited tasks", "Cancel anytime"], primary: true },
   ],
 };
 
@@ -40,8 +40,9 @@ export default function PricingPage() {
   const [subscription, setSubscription] = useState<{ plan: string | null; status: string; renews_at: string | null } | null>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem("lang");
-    if (saved === "en" || saved === "zh") setLang(saved);
+    const l = detectLang();
+    setLang(l);
+    applyDocumentLang(l);
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
         setUserId(data.user.id);
@@ -49,7 +50,7 @@ export default function PricingPage() {
       }
     });
   }, []);
-  function setLanguage(l: Lang) { setLang(l); localStorage.setItem("lang", l); }
+  function setLanguage(l: Lang) { setLang(l); localStorage.setItem("lang", l); applyDocumentLang(l); }
 
   function daysLeft(iso: string | null): number | null {
     if (!iso) return null;
@@ -81,8 +82,8 @@ export default function PricingPage() {
   return (
     <main style={{ maxWidth: 960, margin: "0 auto", padding: "48px 24px" }}>
       <div className="lang-switch">
-        <button className={lang === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中</button>
-        <button className={lang === "en" ? "active" : ""} onClick={() => setLanguage("en")}>EN</button>
+        <button type="button" className={lang === "zh" ? "active" : ""} aria-pressed={lang === "zh"} aria-label="中文" onClick={() => setLanguage("zh")}>中</button>
+        <button type="button" className={lang === "en" ? "active" : ""} aria-pressed={lang === "en"} aria-label="English" onClick={() => setLanguage("en")}>EN</button>
       </div>
       <a href="/" style={{ fontSize: 14, color: "var(--accent)", display: "inline-block", marginBottom: 16 }}>{t(lang, "backHome")}</a>
       <h1 style={{ fontSize: 32, fontWeight: 600, letterSpacing: "-0.01em", margin: "0 0 8px" }}>{t(lang, "pricingTitle")}</h1>

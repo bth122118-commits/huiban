@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
-import { t, type Lang } from "@/lib/i18n";
+import { t, detectLang, applyDocumentLang, type Lang } from "@/lib/i18n";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,10 +15,11 @@ export default function LoginPage() {
   const [lang, setLang] = useState<Lang>("zh");
 
   useEffect(() => {
-    const saved = localStorage.getItem("lang");
-    if (saved === "en" || saved === "zh") setLang(saved);
+    const l = detectLang();
+    setLang(l);
+    applyDocumentLang(l);
   }, []);
-  function setLanguage(l: Lang) { setLang(l); localStorage.setItem("lang", l); }
+  function setLanguage(l: Lang) { setLang(l); localStorage.setItem("lang", l); applyDocumentLang(l); }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -63,8 +64,8 @@ export default function LoginPage() {
   return (
     <main className="auth-shell">
       <div className="lang-switch">
-        <button className={lang === "zh" ? "active" : ""} onClick={() => setLanguage("zh")}>中</button>
-        <button className={lang === "en" ? "active" : ""} onClick={() => setLanguage("en")}>EN</button>
+        <button type="button" className={lang === "zh" ? "active" : ""} aria-pressed={lang === "zh"} aria-label="中文" onClick={() => setLanguage("zh")}>中</button>
+        <button type="button" className={lang === "en" ? "active" : ""} aria-pressed={lang === "en"} aria-label="English" onClick={() => setLanguage("en")}>EN</button>
       </div>
       <div className="auth-card">
         <h1 className="auth-brand"><img className="auth-logo" src="/favicon.png" alt="" />{t(lang, "brandName")}</h1>

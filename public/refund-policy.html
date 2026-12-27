@@ -3,43 +3,266 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://buildtrace.org/refund-policy.html">
 <title>退款政策 · BuildTrace 汇办</title>
-<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<script>(function(){function n(t){t=String(t||"").toLowerCase();return t.indexOf("zh")===0?"zh":t.indexOf("en")===0?"en":null}var l=null,q=null,s=null;try{q=n(new URLSearchParams(location.search).get("lang"))}catch(e){}if(!q){try{s=n(localStorage.getItem("lang"))}catch(e){}}l=q||s;if(!l){var p=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||""];for(var i=0;i<p.length;i++){var h=n(p[i]);if(h){l=h;break}}}document.documentElement.lang=l==="zh"?"zh-CN":"en"})();</script>
 <style>
-:root { --bg:#fafafa; --surface:#fff; --fg:#111; --muted:#6b6b6b; --border:#e5e5e5; --accent:#2f6feb; --radius-md:12px; }
-* { box-sizing:border-box; }
-body { margin:0; font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); line-height:1.75; -webkit-font-smoothing:antialiased; }
-a { color:var(--accent); text-decoration:none; }
-a:hover { text-decoration:underline; }
-.container { max-width:760px; margin:0 auto; padding:48px 24px 80px; }
-h1 { font-size:32px; font-weight:600; letter-spacing:-0.01em; margin:0 0 6px; }
-.meta { color:var(--muted); font-size:13px; margin:0 0 36px; }
-.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); padding:36px; }
-h2 { font-size:19px; font-weight:600; margin:32px 0 10px; }
-h2:first-child { margin-top:0; }
-p, li { font-size:15px; color:var(--fg); }
-ul { padding-left:20px; margin:8px 0; }
-.back { display:inline-block; margin-top:0; font-size:13px; }
-.lang-switch { position:fixed; top:16px; right:16px; z-index:20; display:flex; gap:2px; background:var(--surface); border:1px solid var(--border); border-radius:999px; padding:3px; }
-.lang-switch button { border:none; background:transparent; color:var(--muted); font-size:13px; padding:4px 10px; border-radius:999px; cursor:pointer; font-family:inherit; }
-.lang-switch button.active { background:var(--fg); color:var(--surface); }
+/* ─────────────────────────────────────────────────────────────────────────
+ * design-systems/default/tokens.css
+ *
+ * Structured token bindings for "Neutral Modern" — the canonical
+ * starter design system. This file is the *machine-readable* form of
+ * the values described in `DESIGN.md`. Agents are expected to paste
+ * the `:root { … }` block verbatim into the first `<style>` of every
+ * artifact they generate against this design system, then reference
+ * tokens via `var(--name)` from then on.
+ *
+ * Why this file exists:
+ *   DESIGN.md gives humans context ("Accent #2F6FEB — primary CTAs"),
+ *   but agents have to translate prose names like "Accent" into the
+ *   standard token names the lint enforces (`--accent`). That
+ *   translation is where token misuse happens. This file pre-translates
+ *   the brand once, so agents copy structure instead of inventing it.
+ *
+ * Contract sources:
+ *   - Standard token names: craft/color.md
+ *       (--bg / --surface / --fg / --muted / --border / --accent
+ *        / --success / --warn / --danger)
+ *   - Display-face contract: craft/anti-ai-slop.md
+ *       (--font-display, must be referenced via var())
+ *   - Lint enforcement: apps/daemon/src/lint-artifact.ts
+ *       (raw-hex >12 outside :root → P1; indigo laundering → P0)
+ *
+ * Schema notes (the shared schema grew from kami's stress test —
+ * see design-systems/kami/tokens.css for the rich form, and the
+ * #Gap N tags below for what each addition resolves):
+ *   #Gap 1  — 4-level foreground ramp (fg / fg-2 / muted / meta)
+ *   #Gap 2  — 3-level surface (bg / surface / surface-warm)
+ *   #Gap 3  — 2-level border (border / border-soft)
+ *   #Gap 4  — accent-hover binds to value, not formula
+ *   #Gap 5  — ring elevation as a first-class level (--elev-ring)
+ *
+ * Default doesn't differentiate every level kami needs, so the
+ * shallow tokens (`--fg-2`, `--meta`, `--surface-warm`, `--border-soft`)
+ * collapse to their richer siblings via `var()`. The names still
+ * exist so components can reference them uniformly across brands.
+ *
+ * Keep this file additive: never invent token names not also documented
+ * in DESIGN.md or the craft contracts. New brands cloning this template
+ * should overwrite values, not rename keys.
+ * ─────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* ─── Surface (3 levels — #Gap 2) ─────────────────────────────────
+   * Per craft/color.md: never pure black, never pure white. Default
+   * uses #FAFAFA for bg and #FFFFFF for surface — the cream-to-white
+   * contrast gives cards lift without a shadow. `--surface-warm` is a
+   * schema slot for brands that need a tertiary tier (kami's warm-sand
+   * button bg); default has no third tier and aliases it to surface. */
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-warm: var(--surface);   /* alias — default has no warm tier */
+
+  /* ─── Foreground ramp (4 levels — #Gap 1) ───────────────────────
+   * Default differentiates only two text levels (primary + muted).
+   * `--fg-2` and `--meta` are schema slots for brands with richer
+   * ramps (kami uses near-black / dark-warm / olive / stone). They
+   * alias here so components targeting the full ramp resolve. */
+  --fg: #111111;
+  --fg-2: var(--fg);                /* alias — default has no secondary tier */
+  --muted: #6b6b6b;
+  --meta: var(--muted);             /* alias — default has no metadata tier */
+
+  /* ─── Border (2 levels — #Gap 3) ────────────────────────────────
+   * Default has one border weight; `--border-soft` is a schema slot
+   * for brands with row-separator vs card-edge differentiation. */
+  --border: #e5e5e5;
+  --border-soft: var(--border);     /* alias — default has no soft tier */
+
+  /* ─── Accent ──────────────────────────────────────────────────────
+   * Cobalt — primary CTAs, links, ONE hero element per screen.
+   * Hard cap of 2 visible uses per screen is enforced by lint
+   * (`accent-overuse` P1 fires at >6 inline occurrences). */
+  --accent: #2f6feb;
+  --accent-on: #ffffff; /* fg when accent is the bg (e.g. button label) */
+
+  /* ─── Accent states (#Gap 4) ────────────────────────────────────
+   * Hover and active variants for any element using --accent as bg.
+   * Default's mid-luminance cobalt admits a black-mix formula
+   * cleanly; that's a brand-specific binding, NOT a schema rule.
+   * kami binds --accent-hover to var(--accent) (no color shift,
+   * hover via elevation) because ink-blue is too dark for further
+   * darkening to read; other brands with light accents must
+   * hand-pick.
+   *
+   * Schema rule: every brand provides --accent-hover and
+   * --accent-active. The binding strategy (formula / identity /
+   * hand-picked) is brand-decided.
+   *
+   * Why these two are tokens (and other tints stay inline):
+   *   - cross-component (button, chip, tab, dropdown all need them)
+   *   - cross-mode reversal (dark-mode hover should mix white, not
+   *     black — token re-binding is one line per mode)
+   *   - cross-brand customization (formula breaks on light accents)
+   *   - lint-enforceable contract (every brand must provide these)
+   * Other inline `color-mix(...)` calls in components don't yet hit
+   * any of the above — promote them to tokens when a second use
+   * appears. */
+  --accent-hover: color-mix(in oklab, var(--accent), black 8%);
+  --accent-active: color-mix(in oklab, var(--accent), black 14%);
+
+  /* ─── Semantic ────────────────────────────────────────────────────
+   * Reserved for state, not decoration. Keep total semantic-color
+   * pixels under 5% of the surface. */
+  --success: #17a34a;
+  --warn: #eab308;
+  --danger: #dc2626;
+
+  /* ─── Typography ──────────────────────────────────────────────────
+   * Inter for display is the documented "modern minimal" override
+   * to anti-ai-slop's serif-display rule (see DESIGN.md
+   * §Visual Theme & Atmosphere — "Calm, functional, quietly
+   * confident"). Other brands should rebind --font-display to a
+   * serif unless their direction is also tech/utility. */
+  --font-display: "Inter", -apple-system, system-ui, sans-serif;
+  --font-body: "Inter", -apple-system, system-ui, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", monospace;
+
+  /* Type scale (px) — direct copy of DESIGN.md §Typography Rules */
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 20px;
+  --text-xl: 24px;
+  --text-2xl: 32px;
+  --text-3xl: 48px;
+  --text-4xl: 64px;
+
+  --leading-body: 1.5;
+  --leading-tight: 1.2;
+  --tracking-display: -0.01em; /* applied to display sizes ≥32px */
+
+  /* ─── Spacing ─────────────────────────────────────────────────────
+   * 4px base unit. Section rhythm (80/48/32) lives below as named
+   * tokens because DESIGN.md §Layout Principles treats them as
+   * breakpoint-specific decisions, not generic spacing. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-20: 80px;
+
+  --section-y-desktop: 80px;
+  --section-y-tablet: 48px;
+  --section-y-phone: 32px;
+
+  /* ─── Radius ──────────────────────────────────────────────────────
+   * Two intents: small (button/input) and medium (card/modal).
+   * `--radius-pill` reserved for chips/avatars; do not use it on
+   * cards or buttons. */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+
+  /* ─── Elevation (3 levels — #Gap 5) ─────────────────────────────
+   * Default uses two levels (flat + raised blur shadow) per its own
+   * DESIGN.md §Depth & Elevation. The schema gains `--elev-ring` as
+   * a first-class level so brands using ring shadows as primary
+   * elevation (kami, paper, editorial) don't need to rebind
+   * --elev-raised away from blur. Default declares all three; ring
+   * is available for hairline edges where a 1px border would shift
+   * layout. No fourth level — that's neumorphism territory. */
+  --elev-flat: none;
+  --elev-ring: 0 0 0 1px var(--border);
+  --elev-raised: 0 2px 8px color-mix(in oklab, var(--fg), transparent 92%);
+
+  /* ─── Focus ring ──────────────────────────────────────────────────
+   * Single source of truth for keyboard-focus indicators. Every
+   * `:focus-visible` rule on buttons, inputs, links, and tabs must
+   * use this token — uniform behavior is itself a brand signal, and
+   * craft/accessibility-baseline.md treats focus visibility as a
+   * non-negotiable. Implemented as a `box-shadow` so it layers
+   * outside the element without affecting layout. */
+  --focus-ring: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 70%);
+
+  /* ─── Motion ──────────────────────────────────────────────────────
+   * Two durations + one easing curve, per anti-ai-slop's "short,
+   * purposeful transitions (150–250ms) with stable easing". Add a
+   * third duration only when a real interaction needs it; do not
+   * invent `--motion-slow` speculatively. */
+  --motion-fast: 150ms;            /* hover, focus, micro-states */
+  --motion-base: 200ms;            /* general state changes */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ─── Layout ──────────────────────────────────────────────────────
+   * Container width and per-breakpoint gutter. Skill-side responsive
+   * code reads these to decide grid columns. */
+  --container-max: 1200px;
+  --container-gutter-desktop: 24px;
+  --container-gutter-tablet: 16px;
+  --container-gutter-phone: 12px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font-body); color: var(--fg); background: var(--bg); line-height: 1.75; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+h1, h2 { font-family: var(--font-display); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.container { max-width: 760px; margin: 0 auto; padding: 48px 24px 80px; }
+h1 { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; margin: 0 0 6px; text-wrap: balance; }
+.meta { color: var(--muted); font-size: 13px; margin: 0 0 36px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 36px; }
+h2 { font-size: 19px; font-weight: 600; line-height: 1.35; margin: 32px 0 10px; }
+h2:first-child { margin-top: 0; }
+p, li { font-size: 15px; color: var(--fg); }
+p { text-wrap: pretty; }
+ul { padding-left: 20px; margin: 8px 0; }
+.card a { text-decoration: underline; text-underline-offset: 2px; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-top: 20px; }
+.foot-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; }
+
+.lang-switch { position: fixed; top: 8px; right: 16px; z-index: 30; display: flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-pill); box-shadow: var(--elev-raised); }
+.lang-switch button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 500; line-height: 1; cursor: pointer; transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard); }
+.lang-switch button:hover { color: var(--fg); background: color-mix(in oklab, var(--fg), transparent 94%); }
+.lang-switch button.active { background: var(--fg); color: var(--surface); }
+
+@media (max-width: 640px) {
+  .container { padding: 76px 20px 64px; }
+  .card { padding: 24px 20px; }
+  h1 { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lang-switch button { transition: none; }
+}
 </style>
 </head>
 <body>
-<div class="lang-switch"><button type="button" data-lang="zh">中</button><button type="button" data-lang="en">EN</button></div>
-<div class="container">
-  <h1 data-i18n="title">退款政策</h1>
-  <p class="meta" data-i18n="meta">BuildTrace（汇办）· 更新日期：2026 年 9 月 27 日</p>
+
+<div class="lang-switch" role="group" aria-label="语言 / Language" data-od-id="lang-switch">
+  <button type="button" data-lang="zh" lang="zh-CN" aria-pressed="false">中</button>
+  <button type="button" data-lang="en" lang="en" aria-pressed="false">EN</button>
+</div>
+
+<main class="container" data-od-id="refund-policy">
+  <h1 data-i18n="title" data-od-id="refund-title">退款政策</h1>
+  <p class="meta" data-i18n="meta">BuildTrace（汇办）· 更新日期：2026 年 12 月 27 日</p>
 
   <div class="card">
     <h2 data-i18n="h1">1. 退款保证</h2>
-    <p data-i18n="p1">首次订阅后 <b>30 天内</b>，如对服务不满意，可申请<b>全额退款</b>。</p>
+    <p data-i18n-html="p1">首次订阅后 <b>30 天内</b>，如对服务不满意，可申请<b>全额退款</b>。</p>
 
     <h2 data-i18n="h2">2. 取消订阅</h2>
     <p data-i18n="p2">你可随时取消订阅。取消后，本期到期即停止续费，已付费期间仍可正常使用。</p>
 
     <h2 data-i18n="h3">3. 退款方式</h2>
-    <p data-i18n="p3">退款将原路退回原支付方式，通常 5–10 个工作日到账，具体以支付渠道为准。</p>
+    <p data-i18n="p3">退款由 Stripe 处理，将原路退回原支付方式，通常 5–10 个工作日到账。</p>
 
     <h2 data-i18n="h4">4. 不适用情形</h2>
     <p data-i18n="p4">超过 30 天的订阅原则上不予退款，特殊情况可联系我们协商。</p>
@@ -48,55 +271,97 @@ ul { padding-left:20px; margin:8px 0; }
     <p data-i18n-html="p5">申请退款或有疑问，请联系：<a href="mailto:buildtrace@outlook.com">buildtrace@outlook.com</a>。</p>
   </div>
 
-  <div style="display:flex; gap:16px; align-items:center; margin-top:24px;">
-    <a class="back" href="/" data-i18n="back">← 返回首页</a>
-    <a class="back" href="terms-of-service.html" data-i18n="terms">服务条款</a>
-    <a class="back" href="privacy-policy.html" data-i18n="privacy">隐私政策</a>
+  <div class="foot-links">
+    <a href="/" data-i18n="back">← 返回首页</a>
+    <a href="terms-of-service.html" data-i18n="terms">服务条款</a>
+    <a href="privacy-policy.html" data-i18n="privacy">隐私政策</a>
   </div>
-</div>
+</main>
 
 <script>
 (function () {
   var I18N = {
     zh: {
-      "title": "退款政策", "meta": "BuildTrace（汇办）· 更新日期：2026 年 9 月 27 日",
+      "page-title": "退款政策 · BuildTrace 汇办",
+      "title": "退款政策", "meta": "BuildTrace（汇办）· 更新日期：2026 年 12 月 27 日",
       "h1": "1. 退款保证", "p1": "首次订阅后 <b>30 天内</b>，如对服务不满意，可申请<b>全额退款</b>。",
       "h2": "2. 取消订阅", "p2": "你可随时取消订阅。取消后，本期到期即停止续费，已付费期间仍可正常使用。",
-      "h3": "3. 退款方式", "p3": "退款将原路退回原支付方式，通常 5–10 个工作日到账，具体以支付渠道为准。",
+      "h3": "3. 退款方式", "p3": "退款由 Stripe 处理，将原路退回原支付方式，通常 5–10 个工作日到账。",
       "h4": "4. 不适用情形", "p4": "超过 30 天的订阅原则上不予退款，特殊情况可联系我们协商。",
       "h5": "5. 联系", "p5": "申请退款或有疑问，请联系：<a href=\"mailto:buildtrace@outlook.com\">buildtrace@outlook.com</a>。",
       "back": "← 返回首页", "terms": "服务条款", "privacy": "隐私政策"
     },
     en: {
-      "title": "Refund Policy", "meta": "BuildTrace · Updated: Sep 27, 2026",
+      "page-title": "Refund Policy · BuildTrace",
+      "title": "Refund Policy", "meta": "BuildTrace · Updated: Dec 27, 2026",
       "h1": "1. Refund guarantee", "p1": "Within <b>30 days</b> of your first subscription, if you're unsatisfied you may request a <b>full refund</b>.",
       "h2": "2. Cancelling", "p2": "You may cancel anytime. After canceling, no renewal occurs once the current period ends; you keep access until then.",
-      "h3": "3. How refunds work", "p3": "Refunds go back to the original payment method, typically within 5–10 business days depending on the payment channel.",
+      "h3": "3. How refunds work", "p3": "Refunds are processed by Stripe and go back to the original payment method, typically within 5–10 business days.",
       "h4": "4. Exceptions", "p4": "Subscriptions older than 30 days are generally non-refundable; special cases may be discussed with us.",
       "h5": "5. Contact", "p5": "To request a refund or ask questions, contact: <a href=\"mailto:buildtrace@outlook.com\">buildtrace@outlook.com</a>.",
       "back": "← Back", "terms": "Terms of Service", "privacy": "Privacy Policy"
     }
   };
-  function apply(lang) {
-    document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+
+  var LANG_KEY = "lang";
+
+  function normalize(tag) {
+    if (!tag) return null;
+    var t = String(tag).toLowerCase();
+    if (t.indexOf("zh") === 0) return "zh";
+    if (t.indexOf("en") === 0) return "en";
+    return null;
+  }
+
+  function resolveLang() {
+    var fromQuery = null;
+    try {
+      fromQuery = normalize(new URLSearchParams(window.location.search).get("lang"));
+    } catch (e) {}
+    if (fromQuery) return { lang: fromQuery, persist: true };
+
+    var saved = null;
+    try { saved = normalize(window.localStorage.getItem(LANG_KEY)); } catch (e) {}
+    if (saved) return { lang: saved, persist: false };
+
+    var prefs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || ""];
+    for (var i = 0; i < prefs.length; i++) {
+      var hit = normalize(prefs[i]);
+      if (hit) return { lang: hit, persist: false };
+    }
+    return { lang: "en", persist: false };
+  }
+
+  function applyLang(lang, persist) {
+    if (!I18N[lang]) lang = "en";
+    var dict = I18N[lang];
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
     document.querySelectorAll("[data-i18n]").forEach(function (el) {
       var k = el.getAttribute("data-i18n");
-      if (I18N[lang] && I18N[lang][k] !== undefined) el.textContent = I18N[lang][k];
+      if (dict[k] !== undefined) el.textContent = dict[k];
     });
     document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
       var k = el.getAttribute("data-i18n-html");
-      if (I18N[lang] && I18N[lang][k] !== undefined) el.innerHTML = I18N[lang][k];
+      if (dict[k] !== undefined) el.innerHTML = dict[k];
     });
+    if (dict["page-title"]) document.title = dict["page-title"];
     document.querySelectorAll("[data-lang]").forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-lang") === lang);
+      var on = b.getAttribute("data-lang") === lang;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    try { localStorage.setItem("lang", lang); } catch (e) {}
+    if (persist) {
+      try { window.localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    }
   }
-  var saved = "zh";
-  try { saved = localStorage.getItem("lang") || "zh"; } catch (e) {}
-  apply(saved);
+
+  var choice = resolveLang();
+  applyLang(choice.lang, choice.persist);
+
   document.querySelectorAll("[data-lang]").forEach(function (b) {
-    b.addEventListener("click", function () { apply(b.getAttribute("data-lang")); });
+    b.addEventListener("click", function () {
+      applyLang(b.getAttribute("data-lang"), true);
+    });
   });
 })();
 </script>
