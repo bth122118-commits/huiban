@@ -74,7 +74,8 @@ export async function POST(req: Request) {
     from,
     subject,
     body,
-    messageId: headers["message-id"] || null,
+    direction: "received",
+    messageId: headers["message-id"] || data.message_id || data.email_id || null,
     inReplyTo: headers["in-reply-to"] || null,
     references: headers["references"] || null,
   });

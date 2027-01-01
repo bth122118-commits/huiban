@@ -4,8 +4,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase-browser";
 import { t, type Lang } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
+import ReplyPreview from "./ReplyPreview";
 
 type Member = { id: string; name: string };
+type EditableRule = { keyword: string; target: string; reviewOnly?: boolean };
 
 export default function TemplateEditor({ templateId, workspaceId, lang, onClose, onSaved }: {
   templateId: string; workspaceId: string; lang: Lang; onClose: () => void; onSaved: () => void;
@@ -15,10 +17,11 @@ export default function TemplateEditor({ templateId, workspaceId, lang, onClose,
   const [categories, setCategories] = useState<string[]>([]);
   const [matrix, setMatrix] = useState<string[][]>([]);
   const [keywords, setKeywords] = useState<{ keyword: string; target: string }[]>([]);
-  const [replyKeywords, setReplyKeywords] = useState<{ keyword: string; target: string }[]>([]);
+  const [replyKeywords, setReplyKeywords] = useState<EditableRule[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -39,7 +42,7 @@ export default function TemplateEditor({ templateId, workspaceId, lang, onClose,
         ));
         const rawKw = tpl.reply_keywords || [];
         setReplyKeywords((Array.isArray(rawKw) ? rawKw : []).map((x: any) =>
-          typeof x === "string" ? { keyword: x, target: "" } : { keyword: x?.keyword || "", target: x?.target || "" }
+          typeof x === "string" ? { keyword: x, target: "" } : { keyword: x?.keyword || "", target: x?.target || "", reviewOnly:x?.reviewOnly===true }
         ));
       }
       setLoading(false);
@@ -73,12 +76,16 @@ export default function TemplateEditor({ templateId, workspaceId, lang, onClose,
     const st = statuses.map((s) => s.trim()).filter(Boolean);
     const ct = categories.map((c) => c.trim()).filter(Boolean);
     const hm = ct.map((_, ci) => st.map((_, si) => matrix[ci]?.[si] || null));
-    setSaving(true);
-    await apiFetch(`/api/templates/${templateId}`, {
+    if (!st.length || new Set(st).size !== st.length) { setSaveError(true); return; }
+    setSaving(true); setSaveError(false);
+    const res = await apiFetch(`/api/templates/${templateId}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), statuses: st, categories: ct, handler_matrix: hm, keywords: keywords.filter((it) => it.keyword.trim()).map((it) => ({ keyword: it.keyword.trim(), target: it.target })), reply_keywords: replyKeywords.filter((it) => it.keyword.trim()).map((it) => ({ keyword: it.keyword.trim(), target: it.target })) }),
-    });
+      body: JSON.stringify({ name: name.trim(), statuses: st, categories: ct, handler_matrix: hm,
+        keywords: keywords.filter(it=>it.keyword.trim()).map(it=>({keyword:it.keyword.trim(),target:it.target})),
+        reply_keywords:replyKeywords.filter(it=>it.keyword.trim()).map(it=>({keyword:it.keyword.trim(),target:it.target,reviewOnly:!!it.reviewOnly})) }),
+    }).catch(()=>null);
     setSaving(false);
+    if (!res?.ok) { setSaveError(true); return; }
     onSaved();
   }
 
@@ -148,8 +155,14 @@ export default function TemplateEditor({ templateId, workspaceId, lang, onClose,
         </div>
 
         <KeywordTargetEditor label={t(lang, "acceptKw")} emptyLabel={t(lang, "defaultCol")} lang={lang} statuses={statuses} items={keywords} setItems={setKeywords} />
-        <KeywordTargetEditor label={t(lang, "replyKw")} emptyLabel={t(lang, "nextStep")} lang={lang} statuses={statuses} items={replyKeywords} setItems={setReplyKeywords} />
+        <KeywordTargetEditor reply label={t(lang, "replyKw")} emptyLabel={t(lang, "nextStep")} lang={lang} statuses={statuses} items={replyKeywords} setItems={setReplyKeywords} />
+        <p style={{fontSize:13,lineHeight:1.6,color:"var(--muted)"}}>{t(lang,"replyHint")}</p>
+        <details style={{marginTop:12}}>
+          <summary style={{cursor:"pointer",fontWeight:600}}>{t(lang,"simEmail")}</summary>
+          <ReplyPreview lang={lang} statuses={statuses} rules={replyKeywords}/>
+        </details>
 
+        {saveError && <p className="error-text" role="alert">{t(lang,"saveFailed")}</p>}
         <div className="modal-actions">
           <div className="spacer">
             <button className="btn btn-secondary" onClick={onClose}>{t(lang, "cancel")}</button>
@@ -161,8 +174,8 @@ export default function TemplateEditor({ templateId, workspaceId, lang, onClose,
   );
 }
 
-function KeywordTargetEditor({ label, emptyLabel, lang, statuses, items, setItems }: {
-  label: string; emptyLabel: string; lang: Lang; statuses: string[]; items: { keyword: string; target: string }[]; setItems: (v: { keyword: string; target: string }[]) => void;
+function KeywordTargetEditor({ label, emptyLabel, lang, statuses, items, setItems, reply }: {
+  label: string; emptyLabel: string; lang: Lang; statuses: string[]; items: EditableRule[]; setItems: (v: EditableRule[]) => void; reply?: boolean;
 }) {
   const [input, setInput] = useState("");
   function add() {
@@ -174,12 +187,17 @@ function KeywordTargetEditor({ label, emptyLabel, lang, statuses, items, setItem
     <div className="kw-editor">
       <p className="section-title">{label}</p>
       {items.map((it) => (
-        <div key={it.keyword} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <div key={it.keyword} style={{ display: "flex", flexWrap:"wrap", alignItems: "center", gap: 8, marginBottom: 6 }}>
           <span className="kw-chip">{it.keyword}</span>
-          <select className="select" style={{ padding: "4px 8px" }} value={it.target} onChange={(e) => setItems(items.map((x) => (x.keyword === it.keyword ? { ...x, target: e.target.value } : x)))}>
+          <select className="select" aria-label={it.keyword+" · "+t(lang,"chooseTarget")} style={{ padding: "4px 8px",width:"auto",maxWidth:"100%" }} value={it.target} onChange={(e) => setItems(items.map((x) => (x.keyword === it.keyword ? { ...x, target: e.target.value } : x)))}>
             <option value="">{emptyLabel}</option>
+            {it.target && !statuses.includes(it.target) && <option disabled value={it.target}>{t(lang,"chooseTarget")} · {it.target}</option>}
             {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
+          {reply && <label style={{display:"flex",alignItems:"center",gap:4,fontSize:13}}>
+            <input type="checkbox" checked={!!it.reviewOnly} onChange={e=>setItems(items.map(x=>x.keyword===it.keyword?{...x,reviewOnly:e.target.checked}:x))}/>
+            {t(lang,"reviewOnly")}
+          </label>}
           <button className="kw-remove" onClick={() => setItems(items.filter((x) => x.keyword !== it.keyword))} aria-label="remove">×</button>
         </div>
       ))}

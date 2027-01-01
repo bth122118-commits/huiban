@@ -15,21 +15,11 @@ export async function POST(req: Request) {
   }
 
   const rawBody = await req.text();
-  const sig = req.headers.get("x-aurinko-signature") || "";
-  const sigOk = verifyWebhookSignature(req, rawBody);
+  if (!rawBody.trim()) return Response.json({ ok:true, skipped:"empty_body" });
+  if (!process.env.AURINKO_WEBHOOK_SECRET) return Response.json({error:"webhook_not_configured"},{status:503});
+  if (!verifyWebhookSignature(req,rawBody)) return Response.json({error:"invalid_signature"},{status:401});
 
   const db = supabase();
-  // 每次到达都先写日志（确保能看出有没有被 Aurinko 调用）
-  await db.from("webhook_log").insert({
-    event: "webhook",
-    detail: JSON.stringify({ sig: !!sig, sigOk, raw: rawBody.slice(0, 800) }),
-  }).then(() => {}, () => {});
-
-  // 空 body = Aurinko 的「订阅验证」请求，直接回 200 即可
-  if (!rawBody || !rawBody.trim()) {
-    return Response.json({ ok: true, skipped: "empty_body" });
-  }
-
   let payload: any;
   try {
     payload = JSON.parse(rawBody);
@@ -56,21 +46,23 @@ export async function POST(req: Request) {
   if (!token) return Response.json({ ok: true, skipped: "no_token" });
 
   let processed = 0;
+  const results: string[] = [];
   const errors: string[] = [];
   for (const it of items) {
     if (it.changeType !== "created") continue;
     const m = await fetchMessage(token, it.id);
-    if (!m) { errors.push(`fetch_failed:${it.id}`); continue; }
+    if (!m) { errors.push("fetch_failed"); continue; }
     const msg = normalizeMessage(m);
-    if (!msg || (!msg.subject && !msg.body)) { errors.push(`normalize_empty:${it.id}:${JSON.stringify(m).slice(0, 200)}`); continue; }
-    await ingestMessage(db, account, msg);
+    if (!msg || (!msg.subject && !msg.body)) { results.push("ignored"); continue; }
+    const result = await ingestMessage(db, account, msg);
+    results.push("action" in result ? result.action : result.skipped);
     processed++;
   }
 
   await db.from("webhook_log").insert({
     event: "webhook_result",
-    detail: JSON.stringify({ accountId, items: items.length, processed, errors }),
+    detail: JSON.stringify({ accountId, items: items.length, processed, results, errors }),
   }).then(() => {}, () => {});
 
-  return Response.json({ ok: true, processed });
+  return Response.json({ ok: !errors.length, processed },{ status: errors.length ? 503 : 200 });
 }

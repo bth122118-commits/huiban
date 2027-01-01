@@ -92,7 +92,7 @@ export default function BoardPage() {
 
   const loadTemplates = useCallback(async () => {
     if (!workspaceId) return;
-    const { data } = await supabase.from("templates").select("id, name, lang, statuses, categories").eq("workspace_id", workspaceId);
+    const { data } = await supabase.from("templates").select("id, name, lang, statuses, categories, reply_keywords").eq("workspace_id", workspaceId);
     setTemplates(data || []);
     if (data?.length) setTemplateId((prev) => (prev && data.some((t) => t.id === prev) ? prev : data[0].id));
   }, [workspaceId]);
@@ -155,6 +155,7 @@ export default function BoardPage() {
     return map;
   }, [events]);
   const updatedByLabel = (task: Task) => {
+    if (!latestEvent[task.id]?.actor_id && /^(已发送回复|Sent reply|回复邮件)/.test(latestEvent[task.id]?.note || "")) return t(lang,"mailAuto");
     const uid = latestEvent[task.id]?.actor_id || task.publisher_id;
     if (!uid) return "";
     if (uid === userId) return t(lang, "you");
@@ -427,8 +428,8 @@ function TaskModal({ mode, task, template, lang, userId, workspaceId, members, o
             {events.length === 0 && <p className="activity-empty">{t(lang, "noActivity")}</p>}
             {events.map((e, i) => (
               <div key={i} className="activity-row">
-                <span className="activity-who">{actorName(e.actor_id)}</span>
-                <span className="activity-what">{e.from_status && e.to_status ? `${e.from_status} → ${e.to_status}` : (e.note || "")}</span>
+                <span className="activity-who">{!e.actor_id && /^(已发送回复|Sent reply|回复邮件)/.test(e.note || "") ? t(lang,"mailAuto") : actorName(e.actor_id)}</span>
+                <span className="activity-what">{[e.from_status && e.to_status ? `${e.from_status} → ${e.to_status}` : "",e.note].filter(Boolean).join(" · ")}</span>
                 <span className="activity-time">{timeAgo(e.created_at, lang)}</span>
               </div>
             ))}

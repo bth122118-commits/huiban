@@ -1,52 +1,94 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { splitHandler } from "./supabase";
-
-// =====================================================================
-// 汇办 Huiban · 邮件摄取核心（供应商无关）
-//
-// 任何「收新邮件」入口（Resend 转发 / Nylas / Aurinko / Unipile）解析出
-// 统一的消息字段后，都调这里做：关键词匹配 → 建草稿 / 回复自动更新状态。
-// 归属工作区由调用方负责（按收件地址 或 连接的账号 id → email_accounts）。
-// =====================================================================
+import { createHash } from "node:crypto";
+import { applyStatusTransition } from "./supabase";
+import { authoredBody, decideReply, draftMatch, mailTitle, replyPrefix, type Direction } from "./mail-rules";
 
 export type InboundMessage = {
-  from: string;
-  subject: string;
-  body: string;
-  messageId: string | null;
-  inReplyTo: string | null;
-  references: string | null;
+  from: string; subject: string; body: string;
+  messageId: string | null; inReplyTo: string | null; references: string | null;
+  direction?: Direction;
+  hasAttachments?: boolean;
 };
 
 export type IngestResult =
   | { ok: true; action: "reply_applied"; task_id: string; status: string }
+  | { ok: true; action: "reply_pending"; task_id: string }
+  | { ok: true; action: "waiting_for_draft" }
   | { ok: true; action: "draft_created"; keyword: string }
-  | { ok: true; skipped: "no_match" | "duplicate" };
+  | { ok: true; skipped: string };
 
-// 关键词匹配：兼容旧格式（字符串数组）和新格式（{keyword, target}）。
-// 接受关键词 target = 起始列；回复关键词 target = 目标列；空 target = 默认行为。
-function matchKeywordEntry(text: string, entries: any[]): { keyword: string; target: string | null } | null {
-  const t = text.toLowerCase();
-  for (const item of entries || []) {
-    if (typeof item === "string") {
-      if (t.includes(item.toLowerCase())) return { keyword: item, target: null };
-    } else if (item && typeof item.keyword === "string") {
-      if (t.includes(item.keyword.toLowerCase())) return { keyword: item.keyword, target: item.target || null };
-    }
-  }
-  return null;
+function cleanId(id: string) { return id.trim().replace(/^<|>$/g,""); }
+
+// Deterministic UUIDv8 for the existing inbox_items primary key. Two deliveries
+// compete for one INSERT. Sibling replies have different IDs even with one parent.
+function itemKey(workspace: string, id: string) {
+  const b = createHash("sha256").update(JSON.stringify(["mail-v1",workspace,cleanId(id)])).digest().subarray(0,16);
+  b[6] = (b[6]&15)|128;
+  b[8] = (b[8]&63)|128;
+  return b.toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+}
+async function checked<T>(query: PromiseLike<{data:T;error:any}>): Promise<T> {
+  const {data,error} = await query;
+  if (error) throw error;
+  return data;
+}
+async function record(db: SupabaseClient, row: Record<string, unknown>) {
+  const {data,error} = await db.from("inbox_items").insert(row).select("id").single();
+  if (error?.code === "23505") return null;
+  if (error) throw error;
+  return data!.id as string;
 }
 
-async function applyStatusTransition(db: SupabaseClient, task: any, template: any, newIndex: number, note: string) {
-  const statuses: string[] = template.statuses || [];
-  const categories: string[] = template.categories || [];
-  const matrix: any[][] = template.handler_matrix || [];
-  let ci = categories.indexOf(task.category);
-  if (ci < 0) ci = 0;
-  let { id: hid, name: hname } = splitHandler(matrix[ci]?.[newIndex] || null);
-  if (!hid && !hname) hid = task.publisher_id;
-  await db.from("tasks").update({ status_index: newIndex, handler_id: hid, handler_name: hname, fresh: true }).eq("id", task.id);
-  await db.from("task_events").insert({ task_id: task.id, actor_id: null, from_status: statuses[task.status_index], to_status: statuses[newIndex], note });
+// Use the original Message-ID as the staging key only while the draft is unconfirmed.
+// Late and early sides both settle the queue so confirmation can race a reply.
+// An early update always requires a human decision, even if it came from Sent.
+export async function settleEarlyReplies(db:SupabaseClient, draft:any) {
+  if (!draft.thread_id || !["applied","ignored"].includes(draft.status)) return;
+  const confirmed = draft.status==="applied" && !!draft.ref_task_id;
+  for (const kind of ["waiting","waiting_link"]) {
+    await checked(db.from("inbox_items").update({
+      status: confirmed && kind==="waiting" ? "pending":"ignored",
+      ref_task_id:confirmed ? draft.ref_task_id : null,
+      ...(!confirmed ? {subject:null,body:null,from_email:null} : {})
+    }).eq("workspace_id",draft.workspace_id).eq("template_id",draft.template_id)
+      .eq("kind","reply").eq("thread_id",draft.thread_id).eq("status",kind));
+  }
+}
+
+type Link = {task:any;exact:boolean} | {draft:any};
+
+async function findTask(db: SupabaseClient, workspace: string, ids: string[], refs: string[], subject: string):Promise<Link|null> {
+  const tasks = () => db.from("tasks").select("*").eq("workspace_id",workspace).in("template_id",ids).eq("source","mail");
+  const candidates = new Map<string,any>();
+  if (refs.length) {
+    const variants = refs.flatMap(id=>[id,`<${id}>`]);
+    const direct = await checked(tasks().in("thread_id",variants).limit(2));
+    for (const task of direct || []) candidates.set(task.id,task);
+    // A reply may reference just the most recent message instead of the initial one.
+    const parents = await checked(db.from("inbox_items").select("ref_task_id,thread_id,status")
+      .eq("workspace_id",workspace).in("template_id",ids).eq("kind","reply").in("id",refs.map(id=>itemKey(workspace,id))));
+    const linked = (parents || []).filter(p=>p.thread_id && p.ref_task_id).map(p=>p.ref_task_id);
+    if (linked.length) {
+      const indirect = await checked(tasks().in("id",linked).limit(2));
+      for (const task of indirect || []) candidates.set(task.id,task);
+    }
+    const roots = (parents || []).filter(p=>p.status==="waiting" || p.status==="waiting_link").map(p=>p.thread_id);
+    const drafts = await checked(db.from("inbox_items").select("id,template_id,thread_id,target_status_index")
+      .eq("workspace_id",workspace).in("template_id",ids).eq("kind","create").eq("status","pending")
+      .in("thread_id",[...variants,...roots]).limit(2));
+    if (drafts?.length) {
+      if (drafts.length!==1 || candidates.size>1 || (candidates.size===1 && !candidates.has(drafts[0].id))) return null;
+      return {draft:drafts[0]};
+    }
+    if (candidates.size > 1) return null;
+    if (candidates.size === 1) return {task:[...candidates.values()][0],exact:true};
+  }
+  // Older installations sometimes stored a provider ID instead of the RFC Message-ID.
+  // Never auto-apply a title match or use it as proof for a later reply.
+  const title = mailTitle(subject);
+  if (!title) return null;
+  const rows = await checked(tasks().eq("title",title).limit(2));
+  return rows?.length === 1 ? {task:rows[0],exact:false} : null;
 }
 
 export async function ingestMessage(
@@ -54,92 +96,80 @@ export async function ingestMessage(
   account: { workspace_id: string; template_id: string | null },
   msg: InboundMessage
 ): Promise<IngestResult> {
-  const { workspace_id, template_id } = account;
-
-  let templates: any[] = [];
-  if (template_id) {
-    const { data: t } = await db.from("templates").select("*").eq("id", template_id).maybeSingle();
-    templates = t ? [t] : [];
-  } else {
-    const { data: ts } = await db.from("templates").select("*").eq("workspace_id", workspace_id);
-    templates = ts || [];
+  const {workspace_id,template_id} = account;
+  const skip = (skipped:string): IngestResult => ({ok:true,skipped});
+  let query = db.from("templates").select("*").eq("workspace_id",workspace_id);
+  if (template_id) query = query.eq("id",template_id);
+  const templates = await checked(query);
+  if (!templates?.length) return skip("no_template");
+  const refs = [...new Set([msg.inReplyTo,msg.references].filter(Boolean).join(" ")
+    .split(/[\s,]+|(?<=>)(?=<)/).map(cleanId).filter(id=>id && id.length<=400))];
+  // Keep the root and recent parents for long chains, but do not auto-apply a partial match.
+  const longChain=refs.length>16;
+  if (longChain) refs.splice(2,refs.length-16);
+  const direction = msg.direction || "unknown";
+  const messageId = msg.messageId?.trim() || null;
+  const body = authoredBody(msg.body);
+  const row = {
+    ...(messageId ? {id:itemKey(workspace_id,messageId)} : {}),
+    workspace_id, from_email:msg.from, subject:msg.subject, body, status:"pending"
+  };
+  if (!refs.length && !replyPrefix.test(msg.subject)) {
+    if (direction === "sent") return skip("sent_new");
+    // Subject across all templates first, then the unquoted body.
+    for (const text of [msg.subject,body]) {
+      for (const tpl of templates) {
+        const hit = draftMatch(text,tpl,msg.subject+"\n"+body);
+        if (!hit || !tpl.statuses?.length) continue;
+        const id = await record(db,{...row,template_id:tpl.id,kind:"create",matched_keyword:hit.keyword,
+          target_status_index:hit.target,thread_id:messageId});
+        return id ? {ok:true,action:"draft_created",keyword:hit.keyword} : skip("duplicate");
+      }
+    }
+    return skip("no_match");
   }
-
-  const text = `${msg.subject}\n${msg.body}`;
-  const reply = !!(msg.inReplyTo || msg.references) || /^(re:|回复：|回复:)/i.test(msg.subject);
-  const refs = [msg.inReplyTo, ...(msg.references ? msg.references.split(/[\s,]+/) : [])].filter(Boolean) as string[];
-
-  for (const tpl of templates) {
-    if (reply) {
-      // 回复关键词只看正文（主题会带「Re: 天台开工」这样的旧阶段，会抢词）
-      const replyText = msg.body && msg.body.trim() ? msg.body : text;
-      const matched = matchKeywordEntry(replyText, tpl.reply_keywords || []);
-      if (!matched) continue;
-
-      // 去重：同一线程已处理过的回复跳过（防 webhook 重复投递导致重复推进）
-      if (msg.inReplyTo || msg.references) {
-        const { data: dup } = await db.from("inbox_items").select("id").eq("thread_id", msg.inReplyTo || msg.references).eq("kind", "reply").eq("status", "applied").maybeSingle();
-        if (dup) return { ok: true, skipped: "duplicate" };
-      }
-
-      let task: any = null;
-      for (const r of refs) {
-        const { data: found } = await db.from("tasks").select("*").eq("thread_id", r).eq("template_id", tpl.id).maybeSingle();
-        if (found) { task = found; break; }
-      }
-      if (!task) {
-        const bare = msg.subject.replace(/^(re:|回复：|回复:)/i, "").trim();
-        const { data: found } = await db.from("tasks").select("*").ilike("title", `%${bare}%`).eq("template_id", tpl.id).limit(1);
-        task = found?.[0] || null;
-      }
-      if (!task) continue;
-
-      const statuses: string[] = tpl.statuses || [];
-      let target = task.status_index + 1;
-      if (matched.target) {
-        const idx = statuses.indexOf(matched.target);
-        if (idx >= 0) target = idx;
-      } else {
-        // 没显式设目标时，若有关键词同名的状态，自动映射到它（如「完工」→「完工」栏）
-        const sameName = statuses.indexOf(matched.keyword);
-        if (sameName >= 0) target = sameName;
-      }
-      target = Math.min(Math.max(target, 0), statuses.length - 1);
-      await applyStatusTransition(db, task, tpl, target, `回复邮件「${matched.keyword}」`);
-      await db.from("inbox_items").insert({
-        workspace_id, template_id: tpl.id, kind: "reply",
-        from_email: msg.from, subject: msg.subject, body: msg.body,
-        matched_keyword: matched.keyword, ref_task_id: task.id, target_status_index: target,
-        thread_id: msg.inReplyTo || msg.references || null, status: "applied",
-      });
-      return { ok: true, action: "reply_applied", task_id: task.id, status: statuses[target] };
-    }
-
-    const matched = matchKeywordEntry(text, tpl.keywords || []);
-    if (!matched) continue;
-
-    if (msg.inReplyTo || msg.references) {
-      const { data: dup } = await db.from("inbox_items").select("id").eq("thread_id", msg.inReplyTo || msg.references).eq("status", "pending").maybeSingle();
-      if (dup) return { ok: true, skipped: "duplicate" };
-    }
-
-    let startIndex = 0;
-    if (matched.target) {
-      const idx = (tpl.statuses || []).indexOf(matched.target);
-      if (idx >= 0) startIndex = idx;
-    } else {
-      // 没显式设起始列时，若有关键词同名的状态，自动落到它
-      const sameName = (tpl.statuses || []).indexOf(matched.keyword);
-      if (sameName >= 0) startIndex = sameName;
-    }
-
-    await db.from("inbox_items").insert({
-      workspace_id, template_id: tpl.id, kind: "create",
-      from_email: msg.from, subject: msg.subject, body: msg.body,
-      matched_keyword: matched.keyword, target_status_index: startIndex, thread_id: msg.messageId || null, status: "pending",
+  const match = await findTask(db,workspace_id,templates.map(t=>t.id),refs,msg.subject);
+  if (!match) return skip("no_unique_task");
+  if ("draft" in match) {
+    const draft=match.draft;
+    const tpl=templates.find(t=>t.id===draft.template_id)!;
+    const result=decideReply(msg.body,tpl,draft.target_status_index ?? 0,direction,false);
+    if (result.action==="skip" && !messageId) return skip(result.reason);
+    const id=await record(db,{
+      ...row,kind:"reply",template_id:draft.template_id,thread_id:draft.thread_id,
+      ...(result.action==="skip"
+        ? {status:"waiting_link",body:null,subject:null,from_email:null}
+        : {status:"waiting",matched_keyword:result.keyword,target_status_index:result.target})
     });
-    return { ok: true, action: "draft_created", keyword: matched.keyword };
+    if (!id) return skip("duplicate");
+    const now=await checked(db.from("inbox_items").select("workspace_id,template_id,thread_id,status,ref_task_id")
+      .eq("workspace_id",workspace_id).eq("id",draft.id).maybeSingle());
+    if (now) await settleEarlyReplies(db,now);
+    return {ok:true,action:"waiting_for_draft"};
   }
-
-  return { ok: true, skipped: "no_match" };
+  const {task,exact} = match;
+  const tpl = templates.find(t=>t.id === task.template_id)!;
+  const decision = decideReply(msg.body,tpl,task.status_index,direction,exact && !!messageId && !longChain,msg.hasAttachments===true);
+  if (decision.action === "skip") {
+    // Acknowledgements can be the sole parent of the next status report.
+    // Retain an opaque link only. Never save their content or give title guesses authority.
+    if (exact && messageId && !longChain) await record(db,{
+      id:itemKey(workspace_id,messageId),workspace_id,template_id:tpl.id,kind:"reply",
+      status:"ignored",ref_task_id:task.id,thread_id:messageId
+    });
+    return skip(decision.reason);
+  }
+  // Reserve before applying. A failed write leaves a visible suggestion instead of losing the reply.
+  const id = await record(db,{...row,template_id:tpl.id,kind:"reply",matched_keyword:decision.keyword,
+    ref_task_id:task.id,target_status_index:decision.target,thread_id:exact && !longChain ? messageId : null});
+  if (!id) return skip("duplicate");
+  const pending = {ok:true,action:"reply_pending",task_id:task.id} as const;
+  if (decision.action !== "auto" || decision.target === null) return pending;
+  const changed = await applyStatusTransition(db,task,tpl,decision.target,{
+    actorId:null,expectedStatus:task.status_index,
+    note:tpl.lang === "en" ? `Sent reply · ${decision.keyword}` : `已发送回复 · ${decision.keyword}`
+  });
+  if (!changed) return pending;
+  await checked(db.from("inbox_items").update({status:"applied"}).eq("workspace_id",workspace_id).eq("id",id));
+  return {ok:true,action:"reply_applied",task_id:task.id,status:tpl.statuses[decision.target]};
 }

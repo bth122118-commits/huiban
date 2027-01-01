@@ -20,16 +20,16 @@
 | 类型 `categories` | 任务分类（如：报价 / 施工 / 变更） |
 | 处理者矩阵 `handlerMatrix` | `类型 × 状态 → 处理者`，状态流转时处理者自动切换 |
 | 接受关键词 | 新邮件命中 → 生成**待确认草稿**（`inbox_item kind=create`），确认后入板 |
-| 回复关键词 | 回复邮件命中 → **更新原任务状态**（按线程归属） |
+| 回复关键词 | 本方已发送的明确进度可自动移卡，外部回复在收件箱确认 |
 
 关键规则：
 
 - **状态流转的单一事实来源是 `applyStatusTransition`**（`lib/supabase.ts`），所有改状态的入口必须走它。
 - 状态流转时，处理者 = `handlerMatrix[类型][新状态]`；矩阵未指派 → 回退给发布者。
 - 外部承办商存 `ext:姓名` 字符串，不是 user_id（对方可能不是系统用户）。
-- **回复关键词 → 目标状态**：命中后按「手动配置 > 关键词名与状态名同名自动映射 > 默认 +1」三层优先级决定跳到哪列。同名映射不区分中英文（读当前模板自身的状态名），但拼写（含大小写）需完全一致。
+- **回复关键词 → 目标状态** 优先手动配置，其次唯一同名列，明确工程短语也支持预设列。未映射时要求用户选列，不再默认加一。单个回复词可用 reviewOnly 开启「始终确认」。
 - **接受关键词 → 起始列**：新邮件也可配置「起始状态」，默认第一列。
-- 回复关键词**只看正文**（正文为空才回退到主题）；同一封回复**去重**（避免 webhook 重复投递推进两次）。
+- 回复只查本次新增正文。可靠的唯一会话、已发送标记、明确的单一进度、允许自动处理的规则、目标向前且有单封邮件 ID 才能自动移卡。无关键词的中间回复可保留关联。草稿待确认期间的进度先暂存，入板后人工复核。
 - 预设模板 5 套：通用待办 / 工程交付 / 销售跟进（中文）+ General Workflow / Construction Delivery（英文）。
 
 ## 3. 技术栈（精确版本）
@@ -62,7 +62,7 @@
 
 辅助表：
 
-- `webhook_log` — 调试：每次 webhook / 回调都落一条，排查摄取链路的首选
+- `webhook_log` — 调试：记录处理结果与回调，排查摄取链路的首选
 - `subscriptions` — 订阅（`plan` free/personal/team、`stripe_subscription_id`、`stripe_customer_id`、`renews_at`、`status`）
 - `paddle_events` — **遗留**（Paddle 已搁置，表未删）
 
@@ -84,6 +84,7 @@ components/
 lib/
   supabase.ts        admin/browser client、applyStatusTransition、handlerFor、seatLimit、createWorkspace
   email-ingest.ts    邮件摄取核心（供应商无关）
+  mail-rules.ts      模板、收件箱预演与服务端共用的匹配规则
   aurinko.ts         Aurinko 客户端（authorizeUrl/exchangeCode/subscribeWebhook/fetch/normalize/verify）
   stripe.ts          Stripe 客户端
   api-auth.ts        authorize()：Bearer token + memberships 授权
@@ -124,7 +125,7 @@ API 路由（16 个 `route.ts`）：
 **遗留 / 待办**
 
 - **Paddle 已搁置未删**：`app/api/paddle/webhook/route.ts` + `paddle_events` 表仍在，不运行、不影响
-- 可复查的重构点：`lib/email-ingest.ts` 与 `lib/supabase.ts` 早期各有状态转移逻辑，建议确认是否已全部收敛到 `applyStatusTransition`
+- 邮件自动更新和人工复核都经过 `applyStatusTransition`。任务、事件和收件箱的更新仍分多步写入。
 - 订阅「功能门禁」目前只做了**座位限制**，其余功能未按套餐限额
 - WhatsApp / 照片追踪：第二增长曲线，暂缓
 
@@ -149,6 +150,7 @@ SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY
 AURINKO_CLIENT_ID          # Aurinko App 自己的 Client ID（不是 Azure 的）
 AURINKO_CLIENT_SECRET
+AURINKO_WEBHOOK_SECRET     # Aurinko Signing Secret，处理邮件事件必填
 STRIPE_SECRET_KEY          # sk_live_ / sk_test_（标准 Secret key，非 rk_ 受限密钥）
 STRIPE_WEBHOOK_SECRET      # whsec_（须与 STRIPE_SECRET_KEY 同环境：live 配 live）
 RESEND_API_KEY             # 兜底方案，可选

@@ -1,16 +1,18 @@
 "use client";
 // 收件箱：待确认草稿（邮件建任务）+ 回复识别（自动更新状态）
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase-browser";
+import ReplyPreview from "./ReplyPreview";
+import type { Rule } from "@/lib/mail-rules";
 import { t, type Lang } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 
 type Draft = {
   id: string; kind: string; from_email: string; subject: string; matched_keyword: string;
   ref_task_id: string | null; target_status_index: number | null; template_id: string | null;
+  body: string; thread_id: string | null;
 };
-type Task = { id: string; title: string };
-type Template = { id: string; statuses: string[] };
+type Task = { id: string; title: string; status_index:number };
+type Template = { id: string; name:string; statuses: string[]; reply_keywords?:Rule[] };
 
 export default function InboxDrawer({ workspaceId, userId, templateId, lang, tasks, templates, onClose, onChanged }: {
   workspaceId: string; userId: string; templateId: string; lang: Lang; tasks: Task[]; templates: Template[]; onClose: () => void; onChanged: () => void;
@@ -23,6 +25,11 @@ export default function InboxDrawer({ workspaceId, userId, templateId, lang, tas
   const [connecting, setConnecting] = useState(false);
   const [emailMsg, setEmailMsg] = useState("");
   const [emailErr, setEmailErr] = useState(false);
+  const [showPreview,setShowPreview] = useState(false);
+  const [choices,setChoices] = useState<Record<string,number>>({});
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const activeTemplate = templates.find(t=>t.id===templateId);
 
   const load = useCallback(async () => {
     const r = await apiFetch(`/api/inbox?workspace_id=${workspaceId}`).then((x) => x.json());
@@ -57,19 +64,17 @@ export default function InboxDrawer({ workspaceId, userId, templateId, lang, tas
     else { setEmailMsg(t(lang, "saveFailed")); setEmailErr(true); }
   }
 
-  async function act(id: string, action: "apply" | "ignore") {
-    await apiFetch("/api/inbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action, publisher_id: userId }) });
-    onChanged();
-    load();
-  }
-
-  async function simulate() {
-    await supabase.from("inbox_items").insert({
-      workspace_id: workspaceId, template_id: templateId, kind: "create",
-      from_email: "test@example.com", subject: "测试邮件：命中关键词",
-      body: "这是一封模拟的命中接受关键词的邮件。", matched_keyword: "测试", status: "pending",
-    });
-    load();
+  async function act(id: string, action: "apply" | "ignore", target_status_index?:number, target_name?:string) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const res = await apiFetch("/api/inbox", { method:"POST",headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({id,action,target_status_index,target_name}) });
+      if (!res.ok) setError(t(lang,res.status===409 ? "stale":"saveFailed"));
+      onChanged();
+      await load();
+    } catch { setError(t(lang,"saveFailed")); }
+    finally { setBusy(false); }
   }
 
   return (
@@ -79,7 +84,7 @@ export default function InboxDrawer({ workspaceId, userId, templateId, lang, tas
         <header className="drawer-head">
           <span className="drawer-title">{t(lang, "inboxTitle")}</span>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <button className="btn btn-secondary" onClick={simulate}>{t(lang, "simEmail")}</button>
+            <button className="btn btn-secondary" aria-expanded={showPreview} onClick={()=>setShowPreview(v=>!v)}>{t(lang, "simEmail")}</button>
             <button className="drawer-close" onClick={onClose} aria-label="close">×</button>
           </div>
         </header>
@@ -103,21 +108,33 @@ export default function InboxDrawer({ workspaceId, userId, templateId, lang, tas
         </section>
 
         <div className="drawer-body">
+          {error && <p role="alert" className="error-text">{error}</p>}
+          {showPreview && activeTemplate && <ReplyPreview lang={lang} statuses={activeTemplate.statuses} rules={activeTemplate.reply_keywords || []}/>}
           {loading ? <p style={{ color: "var(--muted)" }}>{t(lang, "loading")}</p> : (
             <>
               <div>
                 <p className="section-label">{t(lang, "pendingCreate")}</p>
                 {drafts.length === 0 && <p className="empty">{t(lang, "noPending")}</p>}
-                {drafts.map((d) => (
+                {drafts.map((d) => {
+                  const tpl=templates.find(t=>t.id===d.template_id);
+                  const start=choices[d.id] ?? d.target_status_index ?? 0;
+                  return (
                   <div key={d.id} className="draft">
                     <div className="draft-meta">{d.from_email} · {t(lang, "hit")}「{d.matched_keyword}」</div>
                     <div className="draft-subject">{d.subject}</div>
+                    <p style={{fontSize:13,overflowWrap:"anywhere"}}>{d.body?.slice(0,160)}</p>
+                    <label style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",fontSize:13}}>
+                      {tpl?.name} · {t(lang,"startAt")}
+                      <select className="select" value={start} onChange={e=>setChoices({...choices,[d.id]:Number(e.target.value)})}>
+                        {tpl?.statuses.map((name,i)=><option key={i} value={i}>{name}</option>)}
+                      </select>
+                    </label>
                     <div className="draft-actions">
-                      <button className="btn btn-secondary" onClick={() => act(d.id, "ignore")}>{t(lang, "ignore")}</button>
-                      <button className="btn btn-primary" onClick={() => act(d.id, "apply")}>{t(lang, "confirm")}</button>
+                      <button disabled={busy} className="btn btn-secondary" onClick={() => act(d.id, "ignore")}>{t(lang, "ignore")}</button>
+                      <button disabled={busy || !tpl?.statuses[start]} className="btn btn-primary" onClick={() => act(d.id, "apply",start,tpl?.statuses[start])}>{t(lang, "confirm")}</button>
                     </div>
                   </div>
-                ))}
+                )})}
               </div>
 
               <div>
@@ -126,15 +143,25 @@ export default function InboxDrawer({ workspaceId, userId, templateId, lang, tas
                 {replies.map((r) => {
                   const ref = tasks.find((t) => t.id === r.ref_task_id);
                   const tpl = templates.find((t) => t.id === r.template_id);
-                  const statusName = tpl?.statuses?.[r.target_status_index ?? 0] || "?";
+                  const target = r.target_status_index ?? choices[r.id];
+                  const statusName = tpl?.statuses?.[target];
+                  const stale = !!ref && target !== undefined && target <= ref.status_index;
                   return (
                     <div key={r.id} className="draft">
                       <div className="draft-meta">{r.from_email} · {t(lang, "hit")}「{r.matched_keyword}」</div>
                       <div className="draft-subject">{r.subject}</div>
-                      <div className="draft-update">{t(lang, "updateTask")}「{ref?.title || t(lang, "deleted")}」 → <b>{statusName}</b></div>
+                      <p style={{fontSize:13,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{r.body?.slice(0,240)}</p>
+                      {!r.thread_id && <p className="error-text">{t(lang,"titleOnly")}</p>}
+                      <div className="draft-update">{t(lang, "updateTask")}「{ref?.title || t(lang, "deleted")}」 {tpl?.statuses?.[ref?.status_index ?? -1]} → {" "}
+                        {r.target_status_index === null ? <select className="select" value={target ?? ""} onChange={e=>setChoices({...choices,[r.id]:Number(e.target.value)})}>
+                          <option disabled value="">{t(lang,"chooseTarget")}</option>
+                          {tpl?.statuses.map((s,i)=>i>(ref?.status_index ?? -1) && <option value={i} key={i}>{s}</option>)}
+                        </select> : <b>{statusName}</b>}
+                      </div>
+                      {stale && <p className="error-text">{t(lang,"stale")}</p>}
                       <div className="draft-actions">
                         <button className="btn btn-secondary" onClick={() => act(r.id, "ignore")}>{t(lang, "ignore")}</button>
-                        <button className="btn btn-primary" onClick={() => act(r.id, "apply")}>{t(lang, "apply")}</button>
+                        <button disabled={busy || !ref || !statusName || stale} className="btn btn-primary" onClick={() => act(r.id, "apply",target,statusName)}>{t(lang, "apply")}</button>
                       </div>
                     </div>
                   );

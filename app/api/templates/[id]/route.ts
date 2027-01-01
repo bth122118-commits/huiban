@@ -1,4 +1,4 @@
-import { getAdminClient } from "@/lib/supabase";
+import { getAdminClient, splitHandler } from "@/lib/supabase";
 import { authorize, ADMIN_ROLES } from "@/lib/api-auth";
 
 export const runtime = "nodejs";
@@ -24,6 +24,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const { data: updated, error } = await db.from("templates").update(patch).eq("id", params.id).select().single();
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
+  // Editing only mail rules must not reset handlers on existing cards.
+  if (["statuses","categories","handler_matrix"].every(k=>JSON.stringify(tpl[k])===JSON.stringify(updated[k]))) {
+    return Response.json({template:updated});
+  }
+
   // 状态/类型变化后，钳制任务状态并按新矩阵重算处理者
   const statuses: string[] = updated.statuses || [];
   const categories: string[] = updated.categories || [];
@@ -32,8 +37,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   for (const t of tasks || []) {
     const newStatus = Math.min(t.status_index, statuses.length - 1);
     const ci = Math.max(0, categories.indexOf(t.category));
-    const handler = matrix[ci]?.[newStatus] || null;
-    await db.from("tasks").update({ status_index: newStatus, handler_id: handler }).eq("id", t.id);
+    const {id,name} = splitHandler(matrix[ci]?.[newStatus] || null);
+    const {error: writeError} = await db.from("tasks").update({
+      status_index:newStatus, handler_id:id || (name ? null : t.publisher_id), handler_name:name
+    }).eq("id",t.id).eq("status_index",t.status_index);
+    if (writeError) return Response.json({error:"task_update_failed"},{status:500});
   }
 
   return Response.json({ template: updated });

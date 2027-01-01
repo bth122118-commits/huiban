@@ -45,8 +45,8 @@ export async function applyStatusTransition(
   task: any,
   template: any,
   newIndex: number,
-  opts: { actorId?: string | null; note?: string | null } = {}
-): Promise<void> {
+  opts: { actorId?: string | null; note?: string | null; expectedStatus?: number } = {}
+): Promise<boolean> {
   const statuses: string[] = template.statuses || [];
   if (newIndex < 0 || newIndex >= statuses.length) {
     throw new Error(`invalid status index: ${newIndex}`);
@@ -56,19 +56,24 @@ export async function applyStatusTransition(
   let { id, name } = splitHandler(cell);
   if (!id && !name) id = task.publisher_id; // 矩阵未指派时回退给发布者
 
-  const { error: upd } = await db
+  let update = db
     .from("tasks")
     .update({ status_index: newIndex, handler_id: id, handler_name: name, fresh: true })
     .eq("id", task.id);
+  if (opts.expectedStatus !== undefined) update = update.eq("status_index", opts.expectedStatus);
+  const { data, error: upd } = await update.select("id").maybeSingle();
   if (upd) throw upd;
+  if (!data) return false;
 
-  await db.from("task_events").insert({
+  const { error: eventError } = await db.from("task_events").insert({
     task_id: task.id,
     actor_id: opts.actorId ?? null,
     from_status: statuses[task.status_index],
     to_status: statuses[newIndex],
     note: opts.note ?? null,
   });
+  if (eventError) throw eventError;
+  return true;
 }
 
 // ── 建工作区：调 schema.sql 里的 create_workspace RPC（owner 取 auth.uid()）──

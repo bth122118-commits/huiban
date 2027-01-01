@@ -57,43 +57,43 @@ export async function fetchMessage(accessToken: string, id: string): Promise<any
   return res.json();
 }
 
-// ── 5. 归一化成 ingestMessage 需要的字段（防御性解析，字段名以实测为准）─
-export function normalizeMessage(m: any): {
-  from: string; subject: string; body: string;
-  messageId: string | null; inReplyTo: string | null; references: string | null;
-} | null {
+// Only the authenticated provider's Sent label can authorize an automatic move.
+// From alone is not authoritative. RFC IDs link messages across providers.
+export function normalizeMessage(m: any): import("./email-ingest").InboundMessage | null {
   if (!m) return null;
-  const subject = String(m.subject || "");
-  const body = String(m.body || m.text || m.snippet || "").slice(0, 4000);
-  let from = "";
-  if (typeof m.from === "string") from = m.from;
-  else if (m.from) from = m.from.email || m.from.address || m.from.name || "";
-  const headers: Record<string, string> = {};
-  if (Array.isArray(m.headers)) {
-    m.headers.forEach((h: any) => { if (h?.name) headers[String(h.name).toLowerCase()] = String(h.value); });
-  } else if (m.headers && typeof m.headers === "object") {
-    Object.entries(m.headers).forEach(([k, v]) => { headers[k.toLowerCase()] = String(v); });
+  const labels = new Set<string>((Array.isArray(m.sysLabels) ? m.sysLabels : []).map((v:unknown)=>String(v).toLowerCase()));
+  if (m.isDraft || ["draft","junk","trash"].some(k=>labels.has(k))) return null;
+  const headers: Record<string,string> = {};
+  for (const src of [m.headers,m.internetHeaders]) {
+    if (Array.isArray(src)) {
+      for (const h of src) if (h?.name && h?.value) headers[String(h.name).toLowerCase()] = String(h.value);
+    } else if (src && typeof src === "object") {
+      for (const [name,value] of Object.entries(src)) headers[name.toLowerCase()] = String(value);
+    }
   }
+  const subject = String(m.subject || "");
+  if ((headers["auto-submitted"] && !/^no$/i.test(headers["auto-submitted"])) ||
+      /^(?:automatic reply|out of office|自动回复|自動回覆|undeliverable)\s*[:：]/i.test(subject)) return null;
+  const body = typeof m.body === "string" ? m.body : m.body?.content || m.text || "";
+  const sent = labels.has("sent") && !labels.has("inbox");
   return {
-    from, subject, body,
-    messageId: headers["message-id"] || m.messageId || m.id || null,
-    inReplyTo: headers["in-reply-to"] || m.inReplyTo || null,
-    references: headers["references"] || m.references || null,
+    subject, body:String(body).slice(0,32000),
+    hasAttachments: m.hasAttachments === true,
+    from:typeof m.from === "string" ? m.from : m.from?.email || m.from?.address || m.from?.name || "",
+    direction:sent ? "sent" : labels.has("inbox") ? "received" : "unknown",
+    messageId:headers["message-id"] || m.internetMessageId || m.messageId || m.id || null,
+    inReplyTo:headers["in-reply-to"] || m.inReplyTo || null,
+    references:headers.references || (Array.isArray(m.references) ? m.references.join(" ") : m.references) || null,
   };
 }
 
-// ── 6. webhook 验签（HMAC-SHA256，签名字段名/格式以实测为准）───────────
+// https://docs.aurinko.io/unified-apis/webhooks-api/authentication
 export function verifyWebhookSignature(req: Request, rawBody: string): boolean {
   const secret = process.env.AURINKO_WEBHOOK_SECRET;
-  if (!secret) return true; // 未配置则跳过（本地）
-  const sig = req.headers.get("x-aurinko-signature")
-    || req.headers.get("aurinko-signature")
-    || req.headers.get("x-signature")
-    || "";
-  if (!sig) return false;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  const provided = sig.replace(/^sha256=/i, "").toLowerCase();
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  const timestamp = req.headers.get("x-aurinko-request-timestamp");
+  const sig = req.headers.get("x-aurinko-signature");
+  if (!secret || !timestamp || !sig || !/^[0-9a-f]{64}$/i.test(sig)) return false;
+  if (!/^\d+$/.test(timestamp) || Math.abs(Date.now()/1000 - Number(timestamp)) > 300) return false;
+  const expected = createHmac("sha256",secret).update(`v0:${timestamp}:${rawBody}`).digest();
+  return timingSafeEqual(expected,Buffer.from(sig,"hex"));
 }

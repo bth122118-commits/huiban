@@ -9,7 +9,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   if ("error" in auth) return auth.error;
 
   const db = getAdminClient();
-  const { data } = await db.from("email_accounts").select("email, provider, provider_account_id, connection").eq("workspace_id", params.id).maybeSingle();
+  const { data } = await db.from("email_accounts").select("email, provider, provider_account_id").eq("workspace_id", params.id).maybeSingle();
   return Response.json({ account: data || null });
 }
 
